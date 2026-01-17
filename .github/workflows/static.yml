@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Payzo</title>
+    
+    <!-- Telegram Web App SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            red: '#990011',
+                            green: '#88c09b',
+                            dark: '#0a0a0a',
+                            panel: 'rgba(20, 20, 20, 0.6)'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- React & DOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Icons -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- Monetag SDK -->
+    <script src='//libtl.com/sdk.js' data-zone='10478000' data-sdk='show_10478000'></script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: #0a0a0a; }
+        ::-webkit-scrollbar-thumb { background: #990011; border-radius: 2px; }
+        
+        * { -webkit-tap-highlight-color: transparent; }
+        
+        body {
+            background-color: #050505;
+            background-image: radial-gradient(circle at 10% 20%, rgba(153, 0, 17, 0.15) 0%, transparent 40%),
+                              radial-gradient(circle at 90% 80%, rgba(136, 192, 155, 0.1) 0%, transparent 40%);
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            background-attachment: fixed;
+        }
+        
+        .glass-panel {
+            background: rgba(25, 25, 25, 0.7);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .gradient-text {
+            background: linear-gradient(135deg, #88c09b, #ffffff, #990011);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-size: 200% auto;
+            animation: shine 5s linear infinite;
+        }
+
+        @keyframes shine {
+            to { background-position: 200% center; }
+        }
+
+        .animate-fade-in { animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .animate-float { animation: float 4s ease-in-out infinite; }
+        @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-8px); } }
+
+        .animate-pulse-slow { animation: pulse 3s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+
+        .btn-press { transition: transform 0.1s; }
+        .btn-press:active { transform: scale(0.96); }
+
+        .neon-border-red { box-shadow: 0 0 10px rgba(153, 0, 17, 0.3); }
+        .neon-border-green { box-shadow: 0 0 10px rgba(136, 192, 155, 0.2); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, increment, collection, query, where, getDocs, serverTimestamp, arrayUnion, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        const { useState, useEffect, useMemo, createContext, useContext } = React;
+
+        // --- Configuration ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDTOEhsVTsFktG-b5L0Q9EoOiAdlcAWEJI",
+            authDomain: "payzo-26846.firebaseapp.com",
+            databaseURL: "https://payzo-26846-default-rtdb.firebaseio.com",
+            projectId: "payzo-26846",
+            storageBucket: "payzo-26846.firebasestorage.app",
+            messagingSenderId: "114156721564",
+            appId: "1:114156721564:web:9bfef72899629711dc2459"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // Initialize Telegram WebApp
+        if (window.Telegram?.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+            window.Telegram.WebApp.setHeaderColor('#0a0a0a');
+            window.Telegram.WebApp.setBackgroundColor('#0a0a0a');
+        }
+
+        const DOLLAR_TO_TK = 120;
+        const AD_REWARD = 0.03;
+        const DAILY_BONUS = 0.05;
+        const REF_REWARD_REFERRER = 2.00;
+        const REF_REWARD_USER = 1.00;
+        const MIN_WITHDRAW_ACTIVE_DAYS = 21;
+        const MIN_WITHDRAW_REFERRALS = 6;
+        const BOT_USERNAME = "Payzo9_bot";
+
+        // --- Helpers ---
+        const formatMoney = (amount) => `$${Number(amount || 0).toFixed(2)}`;
+        const formatTk = (amount) => `৳${(Number(amount || 0) * DOLLAR_TO_TK).toFixed(0)}`;
+        const getTodayString = () => new Date().toISOString().split('T')[0];
+
+        // --- Components ---
+
+        // 0. Payzo Logo Component (New Theme)
+        const PayzoLogo = ({ className = "w-16 h-16", animated = false }) => (
+            <svg viewBox="0 0 100 100" className={`${className} ${animated ? 'animate-float' : ''}`} fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="brandGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#990011" />
+                        <stop offset="100%" stopColor="#88c09b" />
+                    </linearGradient>
+                    <filter id="glow">
+                        <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                        <feMerge>
+                            <feMergeNode in="coloredBlur"/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+                </defs>
+                <circle cx="50" cy="50" r="45" stroke="url(#brandGradient)" strokeWidth="4" opacity="0.3" />
+                <path d="M50 10 L90 50 L50 90 L10 50 Z" stroke="url(#brandGradient)" strokeWidth="2" opacity="0.5" />
+                
+                {/* P stylized */}
+                <path d="M40 30 H55 C68 30 68 55 55 55 H45 V75" stroke="#ffffff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" filter="url(#glow)" />
+                <path d="M40 30 V75" stroke="#990011" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+                
+                {/* Coin/Dot Accent */}
+                <circle cx="70" cy="35" r="5" fill="#88c09b" filter="url(#glow)" />
+            </svg>
+        );
+
+        // 0.1 Live Feed Component
+        const LiveFeed = () => {
+            const [msg, setMsg] = useState("");
+            const [show, setShow] = useState(false);
+
+            useEffect(() => {
+                const names = ["User 882**", "Ali**", "User 104**", "Rafi**", "User 993**", "Sara**"];
+                const actions = ["earned $0.05", "withdrew $10.00", "invited a friend", "watched an ad", "claimed bonus"];
+                
+                const interval = setInterval(() => {
+                    const randomName = names[Math.floor(Math.random() * names.length)];
+                    const randomAction = actions[Math.floor(Math.random() * actions.length)];
+                    setMsg(`${randomName} ${randomAction}`);
+                    setShow(true);
+                    setTimeout(() => setShow(false), 3000);
+                }, 8000);
+                
+                return () => clearInterval(interval);
+            }, []);
+
+            if (!show) return null;
+
+            return (
+                <div className="fixed top-2 left-1/2 transform -translate-x-1/2 z-50 animate-fade-in w-full max-w-[90%]">
+                    <div className="mx-auto glass-panel bg-brand-dark/90 px-4 py-2 rounded-full flex items-center justify-center gap-2 text-xs text-white shadow-lg border-brand-green/20 border">
+                        <div className="w-2 h-2 bg-brand-green rounded-full animate-pulse"></div>
+                        <span className="truncate">{msg}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        // 1. Loading Spinner
+        const Spinner = () => (
+            <div className="flex justify-center items-center p-4">
+                <div className="animate-spin rounded-full h-6 w-6 border-2 border-brand-green border-t-transparent"></div>
+            </div>
+        );
+
+        // 2. Auth Context
+        const AuthContext = createContext(null);
+
+        const AuthProvider = ({ children }) => {
+            const [user, setUser] = useState(null);
+            const [userData, setUserData] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                let unsubscribeSnapshot = null;
+                const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+                    setUser(currentUser);
+                    if (unsubscribeSnapshot) {
+                        unsubscribeSnapshot();
+                        unsubscribeSnapshot = null;
+                    }
+                    if (currentUser) {
+                        const docRef = doc(db, "users", currentUser.uid);
+                        unsubscribeSnapshot = onSnapshot(docRef, (docSnap) => {
+                            if (docSnap.exists()) {
+                                setUserData(docSnap.data());
+                                checkAndResetDailyActivity(currentUser.uid, docSnap.data());
+                            } else {
+                                setUserData(null);
+                            }
+                        });
+                    } else {
+                        setUserData(null);
+                    }
+                    setLoading(false);
+                });
+                return () => {
+                    unsubscribeAuth();
+                    if (unsubscribeSnapshot) unsubscribeSnapshot();
+                };
+            }, []);
+
+            const checkAndResetDailyActivity = async (uid, currentData) => {
+                const today = getTodayString();
+                const lastActive = currentData.lastActiveDate;
+
+                if (lastActive !== today) {
+                    await updateDoc(doc(db, "users", uid), {
+                        lastActiveDate: today,
+                        "dailyActivity.adsWatched": 0,
+                        "dailyActivity.adsWatchedHour": 0,
+                        "dailyActivity.bonusClaimed": false,
+                        "dailyActivity.lastAdResetHour": Date.now(),
+                        activeDays: increment(1)
+                    });
+                }
+            };
+            const refreshUser = () => { }
+
+            return (
+                <AuthContext.Provider value={{ user, userData, loading, refreshUser }}>
+                    {children}
+                </AuthContext.Provider>
+            );
+        };
+
+        // 3. Login/Register Screen
+        const Login = () => {
+            const [isLogin, setIsLogin] = useState(true);
+            const [email, setEmail] = useState("");
+            const [password, setPassword] = useState("");
+            const [name, setName] = useState("");
+            const [refCode, setRefCode] = useState("");
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => {
+                let code = null;
+                if (window.Telegram?.WebApp?.initDataUnsafe?.start_param) {
+                    code = window.Telegram.WebApp.initDataUnsafe.start_param;
+                }
+                if (!code) {
+                    const params = new URLSearchParams(window.location.search);
+                    code = params.get("ref") || params.get("startapp") || params.get("tgWebAppStartParam");
+                }
+                if (code) {
+                    setRefCode(code);
+                    setIsLogin(false);
+                }
+            }, []);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                try {
+                    if (isLogin) {
+                        await signInWithEmailAndPassword(auth, email, password);
+                    } else {
+                        const cred = await createUserWithEmailAndPassword(auth, email, password);
+                        const user = cred.user;
+                        await updateProfile(user, { displayName: name });
+                        let referrerId = null;
+                        if (refCode) {
+                            const q = query(collection(db, "users"), where("referralCode", "==", refCode));
+                            const snap = await getDocs(q);
+                            if (!snap.empty) {
+                                referrerId = snap.docs[0].id;
+                                await updateDoc(doc(db, "users", referrerId), {
+                                    balance: increment(REF_REWARD_REFERRER),
+                                    referralCount: increment(1)
+                                });
+                            }
+                        }
+                        await setDoc(doc(db, "users", user.uid), {
+                            email: user.email,
+                            uid: user.uid,
+                            name: name,
+                            photoURL: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=random&color=fff`,
+                            referralCode: "PAYZO" + Math.random().toString(36).substring(2, 8).toUpperCase(),
+                            referrerId: referrerId,
+                            registrationDate: serverTimestamp(),
+                            lastActiveDate: getTodayString(),
+                            activeDays: 1,
+                            balance: referrerId ? REF_REWARD_USER : 0.00,
+                            referralCount: 0,
+                            dailyActivity: { adsWatched: 0, adsWatchedHour: 0, lastAdResetHour: Date.now(), bonusClaimed: false, tasksCompleted: [] }
+                        });
+                    }
+                } catch (err) {
+                    let msg = err.message;
+                    if(msg.includes("email-already-in-use")) msg = "Email registered. Login instead.";
+                    if(msg.includes("wrong-password") || msg.includes("user-not-found") || msg.includes("invalid-credential")) msg = "Invalid credentials.";
+                    if(msg.includes("weak-password")) msg = "Password too weak.";
+                    alert(msg);
+                }
+                setLoading(false);
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#050505] relative overflow-hidden">
+                    {/* Theme Background Blobs */}
+                    <div className="absolute top-0 left-0 w-64 h-64 bg-brand-red/20 rounded-full blur-[100px] -translate-x-1/2 -translate-y-1/2"></div>
+                    <div className="absolute bottom-0 right-0 w-64 h-64 bg-brand-green/20 rounded-full blur-[100px] translate-x-1/2 translate-y-1/2"></div>
+
+                    <div className="mb-8 relative z-10 text-center">
+                        <PayzoLogo className="w-24 h-24 mx-auto drop-shadow-lg" animated={true} />
+                        <h1 className="text-4xl font-black mt-4 tracking-tighter text-white">
+                            Pay<span className="text-brand-green">zo</span>
+                        </h1>
+                        <p className="text-gray-400 text-sm mt-1">Green for Money, Red for Passion</p>
+                    </div>
+
+                    <div className="w-full max-w-sm glass-panel p-6 rounded-2xl relative z-10 neon-border-red">
+                        <div className="flex bg-black/40 p-1 rounded-xl mb-6">
+                            <button onClick={() => setIsLogin(true)} className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${isLogin ? 'bg-brand-red text-white shadow-lg' : 'text-gray-500 hover:text-white'}`}>Login</button>
+                            <button onClick={() => setIsLogin(false)} className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${!isLogin ? 'bg-brand-green text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>Register</button>
+                        </div>
+
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            {!isLogin && (
+                                <input required type="text" placeholder="Full Name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-black/50 border border-gray-800 rounded-xl p-3 text-white focus:border-brand-green outline-none transition" />
+                            )}
+                            <input required type="email" placeholder="Email Address" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-black/50 border border-gray-800 rounded-xl p-3 text-white focus:border-brand-green outline-none transition" />
+                            <input required type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} minLength="6" className="w-full bg-black/50 border border-gray-800 rounded-xl p-3 text-white focus:border-brand-green outline-none transition" />
+
+                            {!isLogin && (
+                                <div>
+                                    <input type="text" placeholder="Referral Code (Optional)" value={refCode} onChange={e => setRefCode(e.target.value)} className="w-full bg-black/50 border border-gray-800 rounded-xl p-3 text-white focus:border-brand-green outline-none transition" />
+                                    {refCode && <div className="text-xs text-brand-green mt-1 ml-1">Code applied</div>}
+                                </div>
+                            )}
+
+                            <button type="submit" disabled={loading} className={`w-full font-bold py-3.5 rounded-xl hover:opacity-90 transition btn-press flex justify-center items-center gap-2 text-white shadow-lg ${isLogin ? 'bg-gradient-to-r from-brand-red to-red-800' : 'bg-gradient-to-r from-brand-green to-teal-700 text-black'}`}>
+                                {loading ? <Spinner /> : (isLogin ? "Login Now" : "Start Earning")}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            );
+        };
+
+        // 4. Dashboard
+        const Dashboard = () => {
+            const { userData } = useContext(AuthContext);
+            if(!userData) return <div className="h-full flex items-center justify-center"><Spinner /></div>;
+
+            return (
+                <div className="space-y-6 pb-24 p-5 animate-fade-in relative z-10">
+                    {/* Header */}
+                    <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-3">
+                                      <PayzoLogo className="w-9 h-9" />
+                            <div>
+                                <h2 className="text-lg font-bold leading-none tracking-tight">Hello, <span className="text-brand-green">{userData.name.split(' ')[0]}</span></h2>
+                                <p className="text-gray-500 text-[10px] uppercase tracking-wider">Member since {new Date(userData.registrationDate?.seconds * 1000).getFullYear()}</p>
+                            </div>
+                        </div>
+                        <div className="w-8 h-8 rounded-full border border-gray-700 overflow-hidden">
+                             <img src={userData.photoURL} className="w-full h-full object-cover" />
+                        </div>
+                    </div>
+
+                    {/* Mint Green Credit Card Style Balance */}
+                    <div className="relative w-full h-48 rounded-2xl overflow-hidden shadow-2xl transition-transform hover:scale-[1.01]">
+                        {/* Card Background - Mint Green Gradient */}
+                        <div className="absolute inset-0 bg-gradient-to-br from-[#88c09b] to-[#5a9c7d]"></div>
+                        <div className="absolute inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]"></div>
+                        
+                        {/* Content */}
+                        <div className="relative z-10 p-6 flex flex-col justify-between h-full text-[#0a1f12]">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <p className="text-xs font-bold uppercase tracking-widest opacity-70">Total Balance</p>
+                                    <h1 className="text-4xl font-black mt-1">{formatMoney(userData.balance)}</h1>
+                                </div>
+                                <i className="fa-brands fa-cc-visa text-3xl opacity-50"></i>
+                            </div>
+                            
+                            <div className="flex justify-between items-end">
+                                <div>
+                                    <p className="text-[10px] font-bold uppercase opacity-60">Equivalent</p>
+                                    <p className="text-lg font-bold">{formatTk(userData.balance)} BDT</p>
+                                </div>
+                                <div className="bg-[#0a1f12]/10 backdrop-blur-sm px-3 py-1 rounded-lg">
+                                    <p className="text-[10px] font-mono font-bold uppercase">Payzo Card</p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        {/* Shine Effect */}
+                        <div className="absolute top-0 -left-[100%] w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-12 animate-[shine_3s_infinite]"></div>
+                    </div>
+
+                    {/* Visual Ad / Banner */}
+                    <div className="w-full h-24 rounded-xl overflow-hidden relative border border-brand-red/30">
+                        <div className="absolute inset-0 bg-gradient-to-r from-brand-red to-[#500009]"></div>
+                         <div className="absolute right-0 bottom-0 text-6xl opacity-10 rotate-12">
+                            <i className="fa-solid fa-gift"></i>
+                        </div>
+                        <div className="relative z-10 p-4 flex items-center justify-between">
+                            <div>
+                                <h3 className="font-bold text-white text-lg">Daily Bonus</h3>
+                                <p className="text-red-200 text-xs">Don't miss out your free cash!</p>
+                            </div>
+                            <button onClick={() => document.getElementById('bonus-btn')?.click()} className="bg-white text-brand-red px-4 py-2 rounded-lg text-xs font-bold shadow-lg btn-press">
+                                Claim Now
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Stats Grid - Red & Green Accents */}
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="glass-panel p-4 rounded-xl border-l-2 border-brand-red">
+                            <div className="flex justify-between items-center mb-2">
+                                <span className="text-xs text-gray-400">Streak</span>
+                                <i className="fa-solid fa-fire text-brand-red"></i>
+                            </div>
+                            <div className="text-xl font-bold">{userData.activeDays} Days</div>
+                        </div>
+                        <div className="glass-panel p-4 rounded-xl border-l-2 border-brand-green">
+                            <div className="flex justify-between items-center mb-2">
+                                <span className="text-xs text-gray-400">Team</span>
+                                <i className="fa-solid fa-users text-brand-green"></i>
+                            </div>
+                            <div className="text-xl font-bold">{userData.referralCount} Ppl</div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 5. Earn
+        const Earn = () => {
+            const { userData, user, refreshUser } = useContext(AuthContext);
+            const [tasks, setTasks] = useState([]);
+            const [processingAd, setProcessingAd] = useState(false);
+            const [claimingBonus, setClaimingBonus] = useState(false);
+
+            useEffect(() => {
+                const fetchTasks = async () => {
+                    // Simulate fetch
+                    setTasks([
+                        {id: '1', title: 'Join Telegram Channel', reward: 0.10, link: 'https://t.me/payzo_official'},
+                        {id: '2', title: 'Follow on Twitter', reward: 0.05, link: 'https://twitter.com'},
+                    ]);
+                };
+                fetchTasks();
+            }, []);
+
+            const handleWatchAd = async () => {
+                if(processingAd) return;
+                const now = Date.now();
+                const daily = userData.dailyActivity || {};
+                
+                // Simplified Check
+                if ((daily.adsWatched || 0) >= 15) { alert("Limit reached!"); return; }
+                
+                setProcessingAd(true);
+                try {
+                    if (typeof window.show_10478000 === 'function') {
+                        await window.show_10478000();
+                        await new Promise(r => setTimeout(r, 2000));
+                        await updateDoc(doc(db, "users", user.uid), {
+                            balance: increment(AD_REWARD),
+                            "dailyActivity.adsWatched": increment(1)
+                        });
+                        alert(`+${formatMoney(AD_REWARD)}`);
+                        refreshUser();
+                    } else {
+                         // Fallback for dev
+                         await new Promise(r => setTimeout(r, 1000));
+                         alert("Ad simulated");
+                    }
+                } catch (e) { alert("Ad error"); }
+                setProcessingAd(false);
+            };
+
+            const handleDailyBonus = async () => {
+                if (userData.dailyActivity?.bonusClaimed) return;
+                setClaimingBonus(true);
+                try {
+                    await updateDoc(doc(db, "users", user.uid), { balance: increment(DAILY_BONUS), "dailyActivity.bonusClaimed": true });
+                    alert(`+${formatMoney(DAILY_BONUS)}`);
+                    refreshUser();
+                } catch(e) {}
+                setClaimingBonus(false);
+            };
+
+            const handleTask = async (task) => {
+                if (userData.dailyActivity?.tasksCompleted?.includes(task.id)) return;
+                window.open(task.link, '_blank');
+                if(window.confirm("Did you join?")) {
+                    await updateDoc(doc(db, "users", user.uid), { balance: increment(task.reward), "dailyActivity.tasksCompleted": arrayUnion(task.id) });
+                    refreshUser();
+                }
+            };
+
+            return (
+                <div className="p-5 pb-24 space-y-6 animate-fade-in relative z-10">
+                    <h2 className="text-2xl font-bold border-l-4 border-brand-green pl-3">Earn Zone</h2>
+
+                    <button id="bonus-btn" onClick={handleDailyBonus} disabled={userData.dailyActivity?.bonusClaimed} className={`w-full p-5 rounded-2xl flex items-center justify-between shadow-lg btn-press border border-white/5 ${userData.dailyActivity?.bonusClaimed ? 'bg-gray-900/50 grayscale opacity-50' : 'bg-gradient-to-r from-brand-red to-[#500009]'}`}>
+                        <div className="flex items-center gap-4">
+                            <div className="bg-white/10 p-3 rounded-full"><i className="fa-solid fa-calendar-check text-xl"></i></div>
+                            <div className="text-left">
+                                <div className="font-bold text-lg">Daily Check-in</div>
+                                <div className="text-xs text-white/70">Reward: <span className="text-brand-green font-bold">{formatMoney(DAILY_BONUS)}</span></div>
+                            </div>
+                        </div>
+                        {!userData.dailyActivity?.bonusClaimed && <div className="bg-white text-brand-red text-xs px-3 py-1 rounded-full font-bold">Claim</div>}
+                    </button>
+
+                    <div className="glass-panel p-5 rounded-2xl border border-brand-green/20">
+                        <div className="flex justify-between items-center mb-4">
+                            <h3 className="font-bold text-lg">Watch Ads</h3>
+                            <span className="text-brand-green font-mono text-sm">+{formatMoney(AD_REWARD)}</span>
+                        </div>
+                        <button onClick={handleWatchAd} disabled={processingAd} className="w-full bg-brand-green text-black font-bold py-3 rounded-xl hover:bg-[#76b08a] transition shadow-[0_0_15px_rgba(136,192,155,0.4)] btn-press">
+                            {processingAd ? <Spinner /> : <span><i className="fa-solid fa-play mr-2"></i> Watch Video</span>}
+                        </button>
+                    </div>
+
+                    <div className="space-y-3">
+                        <h3 className="font-bold text-gray-400 text-sm uppercase tracking-wider">Social Tasks</h3>
+                        {tasks.map(task => {
+                            const isDone = userData.dailyActivity?.tasksCompleted?.includes(task.id);
+                            return (
+                                <div key={task.id} className="bg-gray-900/60 p-4 rounded-xl flex items-center justify-between border border-gray-800">
+                                    <div className="flex items-center gap-3">
+                                        <div className={`p-2 rounded-lg ${isDone ? 'bg-green-900/20 text-green-500' : 'bg-gray-800 text-gray-400'}`}>
+                                            <i className="fa-solid fa-check"></i>
+                                        </div>
+                                        <div>
+                                            <div className="font-bold text-sm">{task.title}</div>
+                                            <div className="text-brand-green text-xs">+{formatMoney(task.reward)}</div>
+                                        </div>
+                                    </div>
+                                    <button onClick={() => handleTask(task)} disabled={isDone} className={`px-4 py-2 rounded-lg text-xs font-bold ${isDone ? 'text-gray-500' : 'bg-white/10 text-white hover:bg-white/20'}`}>
+                                        {isDone ? 'Completed' : 'Start'}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            );
+        };
+
+        // 6. Referral
+        const Referral = () => {
+            const { userData } = useContext(AuthContext);
+            const refLink = `https://t.me/${BOT_USERNAME}/app?startapp=${userData.referralCode}`;
+            
+            const copy = () => {
+                navigator.clipboard.writeText(refLink);
+                alert("Copied!");
+            };
+
+            return (
+                 <div className="p-5 pb-24 space-y-6 animate-fade-in relative z-10">
+                    <h2 className="text-2xl font-bold border-l-4 border-brand-red pl-3">Invite Friends</h2>
+
+                    <div className="bg-gradient-to-br from-brand-red to-[#4a0008] rounded-3xl p-8 text-center relative overflow-hidden shadow-2xl">
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl translate-x-10 -translate-y-10"></div>
+                        <i className="fa-solid fa-paper-plane text-5xl mb-4 text-white/90 animate-float inline-block"></i>
+                        <h1 className="text-3xl font-black mb-2">Grow Your Team</h1>
+                        <p className="text-white/80 text-sm mb-6">Earn <span className="text-brand-green font-bold bg-black/30 px-2 py-0.5 rounded">{formatMoney(REF_REWARD_REFERRER)}</span> for every friend who joins.</p>
+                        
+                        <div className="bg-black/40 rounded-xl p-3 flex items-center gap-2 mb-4 border border-white/10">
+                            <div className="flex-1 overflow-hidden text-xs text-gray-300 font-mono truncate text-left pl-2">{refLink}</div>
+                            <button onClick={copy} className="bg-white/10 hover:bg-white/20 p-2 rounded-lg"><i className="fa-regular fa-copy"></i></button>
+                        </div>
+
+                        <button onClick={() => window.open(`https://t.me/share/url?url=${refLink}`)} className="w-full bg-white text-brand-red font-bold py-3 rounded-xl shadow-lg btn-press">
+                            Invite via Telegram
+                        </button>
+                    </div>
+
+                     <div className="flex justify-between items-center bg-gray-900/50 p-4 rounded-xl border border-gray-800">
+                        <span className="text-gray-400 text-sm">Friends Invited</span>
+                        <span className="text-2xl font-bold text-white">{userData.referralCount}</span>
+                    </div>
+                </div>
+            )
+        };
+
+        // 7. Withdraw
+        const Withdraw = () => {
+            const { userData, refreshUser } = useContext(AuthContext);
+            const [method, setMethod] = useState("Bkash");
+            const [account, setAccount] = useState("");
+            const [amount, setAmount] = useState("");
+            const [loading, setLoading] = useState(false);
+
+            const isEligible = (userData.referralCount >= MIN_WITHDRAW_REFERRALS) && (userData.activeDays >= MIN_WITHDRAW_ACTIVE_DAYS);
+            
+            // Progress calculations
+            const refTarget = MIN_WITHDRAW_REFERRALS;
+            const dayTarget = MIN_WITHDRAW_ACTIVE_DAYS;
+            const refPercent = Math.min((userData.referralCount / refTarget) * 100, 100);
+            const dayPercent = Math.min((userData.activeDays / dayTarget) * 100, 100);
+
+            const handleWithdraw = async (e) => {
+                e.preventDefault();
+                if (!isEligible) { alert("Requirements not met."); return; }
+                if (Number(amount) > userData.balance) { alert("Low balance."); return; }
+                if (Number(amount) < 5) { alert("Min $5."); return; }
+
+                setLoading(true);
+                try {
+                    await setDoc(doc(collection(db, "withdrawals")), {
+                        uid: userData.uid, method, account, amount: Number(amount), amountTk: Number(amount) * DOLLAR_TO_TK, status: "pending", date: serverTimestamp()
+                    });
+                    await updateDoc(doc(db, "users", userData.uid), { balance: increment(-Number(amount)) });
+                    alert("Submitted!");
+                    setAmount(""); refreshUser();
+                } catch (e) { alert("Error"); }
+                setLoading(false);
+            };
+
+            return (
+                <div className="p-5 pb-24 space-y-6 animate-fade-in relative z-10">
+                    <h2 className="text-2xl font-bold border-l-4 border-brand-green pl-3">Wallet</h2>
+
+                    <div className="glass-panel p-6 rounded-2xl flex flex-col items-center justify-center neon-border-green">
+                        <p className="text-gray-400 text-sm uppercase tracking-widest mb-1">Available to Withdraw</p>
+                        <h1 className="text-4xl font-black text-brand-green">{formatMoney(userData.balance)}</h1>
+                        <p className="text-gray-500 text-sm font-mono mt-1">≈ {formatTk(userData.balance)} BDT</p>
+                    </div>
+
+                    {!isEligible && (
+                        <div className="relative overflow-hidden rounded-2xl p-5 border border-yellow-500/20 bg-[#0a0a0a]">
+                            {/* Ambient background light */}
+                            <div className="absolute top-0 right-0 w-32 h-32 bg-yellow-500/10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none"></div>
+                            
+                            <div className="flex items-center gap-3 mb-5 relative z-10">
+                                <div className="w-10 h-10 rounded-full bg-yellow-500/10 flex items-center justify-center border border-yellow-500/30 text-yellow-500 shadow-[0_0_10px_rgba(234,179,8,0.2)]">
+                                     <i className="fa-solid fa-lock"></i>
+                                </div>
+                                <div>
+                                     <h3 className="font-bold text-white text-sm uppercase tracking-wider">Unlock Wallet</h3>
+                                     <p className="text-[10px] text-gray-400">Complete requirements to withdraw</p>
+                                </div>
+                            </div>
+
+                            <div className="space-y-4 relative z-10">
+                                {/* Referral Progress */}
+                                <div>
+                                    <div className="flex justify-between items-center mb-1.5">
+                                        <span className="text-xs font-bold text-gray-300">Invite Friends</span>
+                                        <span className={`text-xs font-mono font-bold ${userData.referralCount >= refTarget ? 'text-brand-green' : 'text-yellow-500'}`}>
+                                            {userData.referralCount} <span className="text-gray-600">/</span> {refTarget}
+                                        </span>
+                                    </div>
+                                    <div className="h-2.5 w-full bg-gray-800 rounded-full p-[2px]">
+                                        <div className={`h-full rounded-full transition-all duration-1000 ${userData.referralCount >= refTarget ? 'bg-brand-green shadow-[0_0_10px_#88c09b]' : 'bg-yellow-500 shadow-[0_0_5px_#eab308]'}`} style={{width: `${refPercent}%`}}></div>
+                                    </div>
+                                    <p className="text-[10px] text-gray-500 mt-1">Need {Math.max(0, refTarget - userData.referralCount)} more invites</p>
+                                </div>
+
+                                {/* Active Days Progress */}
+                                <div>
+                                    <div className="flex justify-between items-center mb-1.5">
+                                        <span className="text-xs font-bold text-gray-300">Active Streak</span>
+                                        <span className={`text-xs font-mono font-bold ${userData.activeDays >= dayTarget ? 'text-brand-green' : 'text-yellow-500'}`}>
+                                            {userData.activeDays} <span className="text-gray-600">/</span> {dayTarget}
+                                        </span>
+                                    </div>
+                                    <div className="h-2.5 w-full bg-gray-800 rounded-full p-[2px]">
+                                         <div className={`h-full rounded-full transition-all duration-1000 ${userData.activeDays >= dayTarget ? 'bg-brand-green shadow-[0_0_10px_#88c09b]' : 'bg-yellow-500 shadow-[0_0_5px_#eab308]'}`} style={{width: `${dayPercent}%`}}></div>
+                                    </div>
+                                     <p className="text-[10px] text-gray-500 mt-1">Active for {Math.max(0, dayTarget - userData.activeDays)} more days</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <form onSubmit={handleWithdraw} className="space-y-4">
+                        <div className="grid grid-cols-3 gap-3">
+                            {["Bkash", "Nagad", "Binance"].map(m => {
+                                let colors = "bg-gray-800 border-gray-700 text-gray-400";
+                                if(method === m) {
+                                    if(m==="Bkash") colors = "bg-[#e2136e] border-[#e2136e] text-white shadow-[0_0_15px_#e2136e80]";
+                                    if(m==="Nagad") colors = "bg-[#f6921e] border-[#f6921e] text-white shadow-[0_0_15px_#f6921e80]";
+                                    if(m==="Binance") colors = "bg-[#f0b90b] border-[#f0b90b] text-black shadow-[0_0_15px_#f0b90b80]";
+                                }
+                                return (
+                                    <button type="button" key={m} onClick={() => setMethod(m)} className={`p-3 rounded-xl border font-bold text-sm transition-all duration-300 ${colors} btn-press`}>
+                                        {m}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <input required type="text" value={account} onChange={e => setAccount(e.target.value)} className="w-full bg-black/40 border border-gray-800 rounded-xl p-4 text-white focus:border-brand-green outline-none" placeholder="Wallet / Number" />
+                        <div className="relative">
+                            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                            <input required type="number" min="5" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} className="w-full bg-black/40 border border-gray-800 rounded-xl p-4 pl-8 text-white focus:border-brand-green outline-none" placeholder="Amount (Min 5.00)" />
+                        </div>
+                        <button type="submit" disabled={loading || !isEligible} className={`w-full py-4 rounded-xl font-bold transition btn-press shadow-lg ${isEligible ? 'bg-gradient-to-r from-brand-green to-teal-600 text-black' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}>
+                            {loading ? <Spinner /> : "Withdraw Funds"}
+                        </button>
+                    </form>
+                </div>
+            );
+        };
+
+        // 8. Bottom Nav (Floating)
+        const BottomNav = ({ current, setPage }) => {
+            const navs = [
+                { id: 'dashboard', icon: 'fa-house', label: 'Home' },
+                { id: 'earn', icon: 'fa-coins', label: 'Earn' },
+                { id: 'referral', icon: 'fa-user-group', label: 'Team' },
+                { id: 'withdraw', icon: 'fa-wallet', label: 'Wallet' },
+            ];
+            return (
+                <div className="fixed bottom-5 left-5 right-5 h-16 glass-panel rounded-2xl flex justify-around items-center z-50 shadow-2xl border border-white/10">
+                    {navs.map(n => {
+                        const isActive = current === n.id;
+                        return (
+                            <button key={n.id} onClick={() => setPage(n.id)} className={`relative flex flex-col items-center justify-center w-12 h-12 rounded-full transition-all duration-300 ${isActive ? 'bg-brand-red text-white -translate-y-4 shadow-lg shadow-brand-red/40' : 'text-gray-400 hover:text-white'}`}>
+                                <i className={`fa-solid ${n.icon} text-lg`}></i>
+                                {isActive && <span className="absolute -bottom-5 text-[10px] font-bold text-brand-red animate-fade-in">{n.label}</span>}
+                            </button>
+                        );
+                    })}
+                </div>
+            );
+        };
+
+        const App = () => {
+            const { user, loading } = useContext(AuthContext);
+            const [page, setPage] = useState('dashboard');
+            if (loading) return <div className="h-screen flex items-center justify-center bg-[#050505]"><Spinner /></div>;
+            if (!user) return <Login />;
+
+            return (
+                <div className="min-h-screen bg-[#050505] max-w-md mx-auto relative shadow-2xl">
+                    <LiveFeed />
+                    <div className="h-screen overflow-y-auto pb-20 no-scrollbar">
+                        {page === 'dashboard' && <Dashboard />}
+                        {page === 'earn' && <Earn />}
+                        {page === 'referral' && <Referral />}
+                        {page === 'withdraw' && <Withdraw />}
+                    </div>
+                    <BottomNav current={page} setPage={setPage} />
+                </div>
+            );
+        };
+
+        const Root = () => <AuthProvider><App /></AuthProvider>;
+        ReactDOM.createRoot(document.getElementById('root')).render(<Root />);
+    </script>
+</body>
+</html>
